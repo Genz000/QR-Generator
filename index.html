@@ -2632,18 +2632,6 @@ var qrcode = function() {
 </style>
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <div class="mark">
-        <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6V3z" fill="#16150f"/>
-        </svg>
-      </div>
-      <span class="wordmark">QR &#183; Gen</span>
-    </div>
-    <span class="status">Local &#183; Offline</span>
-  </header>
-
   <main class="shell">
     <section class="hero">
       <h1 class="display">TYPE. SCAN.</h1>
@@ -2659,10 +2647,10 @@ var qrcode = function() {
 
         <div class="field">
           <div class="field-head">
-            <div class="tag">Size</div>
+            <div class="tag">Export size</div>
             <span class="readout"><span id="sizeVal">320</span> px</span>
           </div>
-          <input type="range" id="size" min="160" max="640" step="20" value="320" />
+          <input type="range" id="size" min="160" max="1024" step="16" value="320" />
         </div>
 
         <div class="row" style="margin-bottom:24px">
@@ -2717,14 +2705,42 @@ var qrcode = function() {
   const text = $('text'), size = $('size'), fg = $('fg'), bg = $('bg');
   const frame = $('frame'), download = $('download'), meta = $('meta'), seg = $('ec');
   const ecLevels = ['L', 'M', 'Q', 'H'];
-  const QUIET = 4; // quiet-zone modules each side
-  const SEP = ' × ';   // multiplication sign
-  const DOT = ' · ';   // middle dot
+  const QUIET = 4;       // quiet-zone modules each side
+  const PREVIEW = 300;   // fixed on-screen preview size (CSS px) — never changes
+  const SEP = ' × ';     // multiplication sign
+  const DOT = ' · ';     // middle dot
   let curEC = 1;
+  let lastQR = null;     // cached matrix for the export, so size only affects download
 
   function showEmpty(msg) {
     frame.innerHTML = '<div class="empty">' + msg + '</div>';
     download.disabled = true;
+    lastQR = null;
+  }
+
+  // Draw a QR matrix onto a canvas at a given pixel resolution.
+  function paint(cv, pxBacking, qr) {
+    const count = qr.getModuleCount();
+    const total = count + QUIET * 2;
+    const cell = pxBacking / total;
+    cv.width = pxBacking;
+    cv.height = pxBacking;
+    const ctx = cv.getContext('2d');
+    ctx.fillStyle = bg.value;
+    ctx.fillRect(0, 0, pxBacking, pxBacking);
+    ctx.fillStyle = fg.value;
+    for (let r = 0; r < count; r++) {
+      for (let c = 0; c < count; c++) {
+        if (qr.isDark(r, c)) {
+          ctx.fillRect(
+            Math.round((c + QUIET) * cell),
+            Math.round((r + QUIET) * cell),
+            Math.ceil(cell),
+            Math.ceil(cell)
+          );
+        }
+      }
+    }
   }
 
   function render() {
@@ -2746,48 +2762,29 @@ var qrcode = function() {
       qr.addData(value);
       qr.make();
     } catch (e) {
-      showEmpty('Content too long<br>for this size');
+      showEmpty('Content too long for this code');
       return;
     }
+    lastQR = qr;
 
+    // Preview is always drawn at the fixed PREVIEW size — independent of export size.
     if (!frame.querySelector('canvas')) frame.innerHTML = '<canvas></canvas>';
     const cv = frame.querySelector('canvas');
-    const count = qr.getModuleCount();
-    const total = count + QUIET * 2;
     const dpr = window.devicePixelRatio || 1;
-    const cell = px / total;
-
-    cv.width = px * dpr;
-    cv.height = px * dpr;
-    cv.style.width = px + 'px';
-    cv.style.height = 'auto'; // keep square ratio when max-width caps the display size
-
-    const ctx = cv.getContext('2d');
-    ctx.scale(dpr, dpr);
-    ctx.fillStyle = bg.value;
-    ctx.fillRect(0, 0, px, px);
-    ctx.fillStyle = fg.value;
-    for (let r = 0; r < count; r++) {
-      for (let c = 0; c < count; c++) {
-        if (qr.isDark(r, c)) {
-          ctx.fillRect(
-            Math.round((c + QUIET) * cell),
-            Math.round((r + QUIET) * cell),
-            Math.ceil(cell),
-            Math.ceil(cell)
-          );
-        }
-      }
-    }
+    paint(cv, Math.round(PREVIEW * dpr), qr); // crisp backing store
+    cv.style.width = PREVIEW + 'px';
+    cv.style.height = 'auto';
     download.disabled = false;
   }
 
   function doDownload() {
-    const cv = frame.querySelector('canvas');
-    if (!cv) return;
+    if (!lastQR) return;
+    const px = Number(size.value);          // export resolution from the size control
+    const off = document.createElement('canvas');
+    paint(off, px, lastQR);
     const a = document.createElement('a');
-    a.download = 'qr-code.png';
-    a.href = cv.toDataURL('image/png');
+    a.download = 'qr-code-' + px + 'px.png';
+    a.href = off.toDataURL('image/png');
     a.click();
   }
 
